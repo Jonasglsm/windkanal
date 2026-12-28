@@ -45,7 +45,7 @@ header .lead{max-width:62ch;color:var(--muted);font-size:19px;margin:16px 0 0}
 <div class="wrap">
   <p class="tag">Projekt · Sommersemester 2026 · Eigeninitiative</p>
   <h1>Modularer Saug-Windkanal</h1>
-  <p class="lead">Ein offener Windkanal im Saugbetrieb, der Strömung um ein Profil mit Rauch sichtbar macht. Gemeinsam mit einem Studienkollegen konstruiert, im 3D-Druck gefertigt und in Betrieb genommen, ohne Auftrag der Universität.</p>
+  <p class="lead">Ein offener Windkanal im Saugbetrieb, der Strömung um ein Profil mit Rauch sichtbar macht. Gemeinsam mit einem Studienkollegen konstruiert, im 3D-Druck gefertigt und in Betrieb genommen, ohne Auftrag der Universität. Der Kanal ist modular aufgebaut, damit sich später Teile austauschen lassen, etwa der Lüfter oder die Kontraktionskurve.</p>
   <dl class="facts">
     <div><dt>Team</dt><dd>Zwei Studenten der TU München</dd></div>
     <div><dt>CAD</dt><dd>Siemens NX, parametrisch</dd></div>
@@ -56,6 +56,144 @@ header .lead{max-width:62ch;color:var(--muted);font-size:19px;margin:16px 0 0}
 </header>
 
 <main>
+<section id="anstellwinkel" aria-label="Animation: Profil im Windkanal bei wachsendem Anstellwinkel">
+<style>
+#anstellwinkel{height:320vh;position:relative;border-bottom:1px solid var(--line)}
+#anstellwinkel .stage{position:sticky;top:0;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:24px 0}
+#anstellwinkel .head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 24px;margin-bottom:14px}
+#anstellwinkel h2{font-size:24px}
+.alpha{font:500 clamp(26px,4vw,38px)/1 var(--font-mono);color:var(--accent);margin:0}
+.alpha small{font-size:.5em;color:var(--muted);letter-spacing:.05em;margin-right:8px}
+#anstellwinkel canvas{display:block;width:min(100%,calc(58vh*1.818));aspect-ratio:8/4.4;margin:0 auto;border:1px solid var(--line);background:var(--panel)}
+.steps{position:relative;min-height:5.2em;margin:14px 0 0;color:var(--muted)}
+.steps p{margin:0;position:absolute;inset:0 0 auto 0;opacity:0;transition:opacity .35s}
+.steps p.on{opacity:1}
+.steps b{color:var(--ink);font-weight:600}
+.hint{font:400 13px/1.5 var(--font-mono);color:var(--muted);margin:10px 0 0}
+@media (max-width:640px){.steps{min-height:11em}}
+@media (prefers-reduced-motion:reduce){#anstellwinkel{height:auto}#anstellwinkel .stage{position:static}}
+</style>
+<div class="stage"><div class="wrap">
+  <div class="head">
+    <h2>Das Profil im Kanal: Anstellwinkel verändern</h2>
+    <p class="alpha" aria-live="off"><small>α</small><span id="aw">0,0</span>°</p>
+  </div>
+  <canvas id="cv" width="1600" height="880" role="img" aria-label="Rauchlinien um ein symmetrisches Profil, dessen Anstellwinkel beim Scrollen von 0 auf 16 Grad wächst"></canvas>
+  <div class="steps" id="steps">
+    <p class="on"><b>0°: symmetrische Umströmung.</b> Die Rauchlinien teilen sich an der Nase und laufen oben und unten gleich um das Profil. Es entsteht kein Auftrieb.</p>
+    <p><b>Wachsender Anstellwinkel.</b> Die Rauchlinien oben rücken zusammen, die Strömung wird dort schneller. Unten weitet sie sich. Die Differenz erzeugt Auftrieb.</p>
+    <p><b>Großer Anstellwinkel.</b> Die Strömung muss stark um die Nase herum beschleunigt werden. In der realen Strömung kann sie bei großen Winkeln ablösen (Strömungsabriss). Das Modell zeigt das nicht.</p>
+  </div>
+  <p class="hint">Weiter scrollen, um den Anstellwinkel zu erhöhen. Idealisierte reibungsfreie Strömung (Joukowski-Profil, ähnlich NACA 0012), keine Messdaten.</p>
+</div></div>
+<script>
+(function(){
+var cv=document.getElementById('cv'),ctx=cv.getContext('2d'),sec=document.getElementById('anstellwinkel');
+var out=document.getElementById('aw'),steps=[].slice.call(document.querySelectorAll('#steps p'));
+var reduce=window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+var A=1,EPS=0.09,R=A*(1+EPS),Z0=-EPS*A,PIV=-1.0*A,MAXA=16,XD=4,YD=2.2;
+function cmul(a,b){return[a[0]*b[0]-a[1]*b[1],a[0]*b[1]+a[1]*b[0]]}
+function cdiv(a,b){var d=b[0]*b[0]+b[1]*b[1];return[(a[0]*b[0]+a[1]*b[1])/d,(a[1]*b[0]-a[0]*b[1])/d]}
+function csqrt(a){var r=Math.hypot(a[0],a[1]),t=Math.atan2(a[1],a[0])/2,m=Math.sqrt(r);return[m*Math.cos(t),m*Math.sin(t)]}
+var al=0,ca=1,sa=0;
+// Strömungsgeschwindigkeit im Anzeigesystem (Anströmung horizontal, U=1). Rückgabe null = im Profil.
+function vel(x,y){
+  var z=[PIV+ca*x-sa*y,sa*x+ca*y];
+  var s=csqrt([z[0]*z[0]-z[1]*z[1]-4*A*A,2*z[0]*z[1]]);
+  var z1=[(z[0]+s[0])/2,(z[1]+s[1])/2],z2=[(z[0]-s[0])/2,(z[1]-s[1])/2];
+  var q1=[z1[0]-Z0,z1[1]],q2=[z2[0]-Z0,z2[1]];
+  var zeta=Math.hypot(q1[0],q1[1])>Math.hypot(q2[0],q2[1])?z1:z2,q=[zeta[0]-Z0,zeta[1]];
+  if(Math.hypot(q[0],q[1])<R*1.004)return null;
+  var q2c=cmul(q,q),ea=[ca,sa],ema=[ca,-sa];
+  var t=cdiv([R*R,0],q2c);t=cmul(t,ea);
+  var w=[ema[0]-t[0],ema[1]-t[1]];
+  var g=cdiv([0,2*R*sa],q);
+  w=[w[0]+g[0],w[1]+g[1]];
+  var zz=cmul(zeta,zeta),dz=cdiv([A*A,0],zz);dz=[1-dz[0],-dz[1]];
+  var V=cdiv(w,dz);                // u - i v
+  var c=cmul([V[0],-V[1]],ema);    // zurück ins Anzeigesystem
+  return c;
+}
+function trace(y0,dir){
+  var pts=[],x=-XD,y=y0,h=0.055;
+  for(var i=0;i<260;i++){
+    var v=vel(x,y);if(!v)break;
+    pts.push([x,y]);
+    var m=Math.hypot(v[0],v[1])||1,ux=v[0]/m,uy=v[1]/m;
+    var xm=x+ux*h/2,ym=y+uy*h/2,v2=vel(xm,ym);if(!v2)break;
+    var m2=Math.hypot(v2[0],v2[1])||1;
+    x+=v2[0]/m2*h;y+=v2[1]/m2*h;
+    if(x>XD)break;
+  }
+  pts.push([x,y]);return pts;
+}
+var lines=[],NL=23;
+function build(){
+  lines=[];
+  for(var k=0;k<NL;k++){var y0=(k-(NL-1)/2)*0.235+0.11;lines.push(trace(y0));}
+}
+function outline(){
+  var o=[];
+  for(var i=0;i<=120;i++){
+    var th=i/120*2*Math.PI,zeta=[Z0+R*Math.cos(th),R*Math.sin(th)];
+    var inv=cdiv([A*A,0],zeta),z=[zeta[0]+inv[0]-PIV,zeta[1]+inv[1]];
+    o.push([ca*z[0]+sa*z[1],-sa*z[0]+ca*z[1]]);
+  }
+  return o;
+}
+var W=0,H=0,dpr=1,sc=1;
+function size(){
+  dpr=Math.min(window.devicePixelRatio||1,2);
+  W=Math.round(cv.clientWidth*dpr);H=Math.round(W*4.4/8);
+  if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}
+  sc=W/(2*XD);
+}
+function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
+function P(p){return[W/2+p[0]*sc,H/2-p[1]*sc]}
+function draw(t){
+  ctx.clearRect(0,0,W,H);
+  var ink=css('--ink'),acc=css('--accent'),pan=css('--panel');
+  ctx.lineCap='round';ctx.lineJoin='round';
+  for(var k=0;k<lines.length;k++){
+    var L=lines[k];if(L.length<2)continue;
+    ctx.beginPath();var p0=P(L[0]);ctx.moveTo(p0[0],p0[1]);
+    for(var i=1;i<L.length;i++){var p=P(L[i]);ctx.lineTo(p[0],p[1]);}
+    ctx.setLineDash([]);ctx.globalAlpha=.16;ctx.strokeStyle=ink;ctx.lineWidth=1*dpr;ctx.stroke();
+    ctx.setLineDash([16*dpr,14*dpr]);ctx.lineDashOffset=reduce?0:-(t*0.04*dpr)%(30*dpr)*-1;
+    ctx.globalAlpha=.85;ctx.lineWidth=1.8*dpr;ctx.stroke();
+  }
+  ctx.setLineDash([]);ctx.globalAlpha=1;
+  var o=outline();ctx.beginPath();
+  for(var j=0;j<o.length;j++){var q=P(o[j]);if(j)ctx.lineTo(q[0],q[1]);else ctx.moveTo(q[0],q[1]);}
+  ctx.closePath();ctx.fillStyle=pan;ctx.fill();ctx.lineWidth=2.5*dpr;ctx.strokeStyle=acc;ctx.stroke();
+}
+var tgt=0,cur=-1,vis=true,raf=0;
+function progress(){
+  var r=sec.getBoundingClientRect(),span=sec.offsetHeight-window.innerHeight;
+  if(span<=0)return .5;
+  return Math.max(0,Math.min(1,-r.top/span));
+}
+function setAngle(a){
+  al=a;var rad=a*Math.PI/180;ca=Math.cos(rad);sa=Math.sin(rad);
+  build();out.textContent=a.toFixed(1).replace('.',',');
+  var i=a<2?0:(a<11?1:2);steps.forEach(function(e,n){e.classList.toggle('on',n===i)});
+}
+function frame(t){
+  raf=0;if(!vis)return;
+  tgt=progress()*MAXA;
+  if(Math.abs(tgt-cur)>0.02){cur=cur<0?tgt:cur+(tgt-cur)*0.18;if(Math.abs(tgt-cur)<0.02)cur=tgt;setAngle(cur);}
+  size();draw(t);
+  raf=requestAnimationFrame(frame);
+}
+function start(){if(!raf)raf=requestAnimationFrame(frame)}
+new IntersectionObserver(function(e){vis=e[0].isIntersecting;if(vis)start()}).observe(sec);
+window.addEventListener('resize',start);
+setAngle(0);cur=0;start();
+})();
+</script>
+<noscript><div class="wrap"><p class="sec-note">Für die Animation wird JavaScript benötigt.</p></div></noscript>
+</section>
+
 <section id="video">
 <style>
 #video{padding:36px 0}
@@ -67,12 +205,12 @@ header .lead{max-width:62ch;color:var(--muted);font-size:19px;margin:16px 0 0}
 @media (max-width:700px){.hero{grid-template-columns:1fr}.hero video{max-width:320px}}
 </style>
 <div class="wrap hero">
-  <video controls muted loop playsinline preload="metadata" poster="streaklines_poster.jpg" aria-label="Video: Rauchlinien um das NACA-0012-Profil in der Messstrecke">
+  <video controls muted loop playsinline preload="metadata" poster="streaklines_poster.jpg" aria-label="Video: Rauchlinien um das NACA-0012-Profil in der Teststrecke">
     <source src="streaklines.mp4" type="video/mp4">
   </video>
   <div>
     <h2>Das Ergebnis: scharfe Rauchlinien</h2>
-    <p>In der transparenten Messstrecke umströmt die Luft ein NACA-0012-Profil. Die Rauchlinien bleiben getrennt und laufen glatt am Profil entlang. So lässt sich die Umströmung direkt ansehen. Bei stationärer Strömung entsprechen die Rauchlinien den Stromlinien.</p>
+    <p>In der transparenten Teststrecke umströmt die Luft ein NACA-0012-Profil. Die Rauchlinien bleiben getrennt und laufen glatt am Profil entlang. So lässt sich die Umströmung direkt ansehen. Bei stationärer Strömung entsprechen die Rauchlinien den Stromlinien.</p>
     <p><strong>Wie das gelingt:</strong> Der Lüfter saugt die Luft durch Gleichrichter und Düse an, der Rauch kommt aus einem Rechen, der selbst als Profil geformt ist. Lüfterspannung und Rauchvolumenstrom sind aufeinander abgestimmt.</p>
   </div>
 </div>
@@ -92,9 +230,9 @@ figcaption{font:400 13px/1.5 var(--font-mono);color:var(--muted);margin-top:8px}
 </style>
 <div class="wrap">
   <h2 class="sec-title">Aufbau</h2>
-  <p class="sec-note">Der Kanal besteht aus Modulen, die mit eigenen Schellen und axialen Flanschen verbunden sind.</p>
+  <p class="sec-note">Der Kanal besteht aus Modulen, die mit Schellen und axialen Flanschen verbunden sind.</p>
   <ol class="flow" aria-label="Reihenfolge der Module in Strömungsrichtung">
-    <li>Beruhigungsstrecke</li><li>Honeycomb</li><li>Kontraktionsdüse</li><li>Rauchrechen mit NACA 0012</li><li>Messstrecke</li><li>Diffusor</li><li>PC-Lüfter</li>
+    <li>Einlass</li><li>Gleichrichter mit Honigwaben</li><li>Kontraktionsdüse</li><li>Rauchrechen mit NACA 0012</li><li>Teststrecke</li><li>Diffusor 1</li><li>Lüfter</li><li>Diffusor 2</li>
   </ol>
 </div>
 </section>
@@ -116,9 +254,9 @@ figcaption{font:400 13px/1.5 var(--font-mono);color:var(--muted);margin-top:8px}
   <dl class="spec">
     <div><dt>Einlass und Gleichrichtung</dt><dd>Zweistufiges Einlassmodul, <b>Ø 240 mm</b>. Eine <b>50 mm</b> lange Beruhigungsstrecke richtet die angesaugte Luft axial aus. Ein <b>50 mm</b> langer Waben-Gleichrichter (Honeycomb, Zelle <b>6 mm</b>, L/D ≈ 8,3) mindert Druckverluste und verhindert Nachlauf-Turbulenzen.</dd></div>
     <div><dt>Kontraktionsdüse</dt><dd>Parametrisierte Witoszynski-Kurve. Sie verjüngt die Strömung ablösungsfrei und beschleunigt sie auf den Durchmesser der Teststrecke.</dd></div>
-    <div><dt>Rauchrechen</dt><dd>Stromlinienförmiger Rechen, der in ein symmetrisches <b>NACA-0012-Profil</b> integriert ist. Sein Querschnitt verjüngt sich konisch, damit sich der Druck gleichmäßig auf <b>7 Austrittsdüsen (Ø 2 mm)</b> verteilt. Verrundete Ein- und Auslasskanten, abgestimmte Führungslänge und eine abgerundete Hinterkante halten die Rauchlinien laminar und eng.</dd></div>
-    <div><dt>Messstrecke</dt><dd>Transparentes Plexiglasrohr, <b>Außendurchmesser 100 mm</b>, für die optische Beobachtung.</dd></div>
-    <div><dt>Modulverbindung</dt><dd>Selbst konstruierte, zweiteilige V-Band-Profilschellen mit M6-Verschraubung. Der Revolve-Winkel von <b>178°</b> lässt pro Seite einen Spannspalt von 2°, der die Verbindung radial vorspannt.</dd></div>
+    <div><dt>Rauchrechen</dt><dd>Stromlinienförmiger Rechen, der in ein symmetrisches <b>NACA-0012-Profil</b> integriert ist. Sein Querschnitt verjüngt sich konisch, damit sich der Druck gleichmäßig auf <b>7 Austrittsdüsen (Ø 2 mm)</b> verteilt. Verrundete Ein- und Auslasskanten, abgestimmte Führungslänge und eine abgerundete Hinterkante halten die Rauchlinien laminar und eng. Der Rauch stammt aus einer kleinen Rauchmaschine (Nebellanze, wie sie auch bei Fotoshootings verwendet wird), die mit handelsüblichem Nebelfluid befüllt wird. Solche Fluide bestehen üblicherweise aus Glycerin und/oder Propylenglykol in Wasser.</dd></div>
+    <div><dt>Teststrecke</dt><dd>Transparentes Plexiglasrohr, <b>Innendurchmesser 90 mm</b>, <b>Außendurchmesser 100 mm</b>, für die optische Beobachtung.</dd></div>
+    <div><dt>Modulverbindung</dt><dd>Selbst konstruierte, zweiteilige V-Band-Profilschellen mit M6-Verschraubung. Der Revolve-Winkel von <b>178°</b> lässt pro Seite einen Spannspalt von 2°, der die Verbindung radial vorspannt. Einige Module sind zusätzlich über axial verschraubte Flansche verbunden.</dd></div>
     <div><dt>Antrieb und Abströmung</dt><dd><b>14-V-PC-Lüfter</b> (Axiallüfter) am Heck. Er saugt die Luft durch den Kanal (Pull-Prinzip). Ein hinterer Konus senkt den Basiswiderstand und führt die Luft sauber aus dem Kanal. Die Drehzahl wird über einen einstellbaren Spannungsregler geführt.</dd></div>
   </dl>
 </div>
@@ -152,10 +290,10 @@ figcaption{font:400 13px/1.5 var(--font-mono);color:var(--muted);margin-top:8px}
   <h2 class="sec-title">Aufbau in Bildern</h2>
   <p class="sec-note">Der fertige Kanal auf dem Schreibtisch, dazu zwei Details der Strömungsführung.</p>
   <div class="gal">
-    <figure class="wide"><img src="seite.jpg" alt="Seitenansicht des aufgebauten Windkanals mit Einlass, Messstrecke, Spannungsregler und Lüfter" width="1600" height="1200" loading="lazy"><figcaption>Gesamtansicht von der Seite. Der Spannungsregler zeigt 12,1 V.</figcaption></figure>
-    <figure><img src="gesamt.jpg" alt="Schräger Blick über den Windkanal vom Lüfter zum Einlass" width="1200" height="1600" loading="lazy"><figcaption>Blick vom Lüfter zum Einlass</figcaption></figure>
-    <figure><img src="gleichrichter.jpg" alt="Einlass mit Waben-Gleichrichter von vorn" width="900" height="1600" loading="lazy"><figcaption>Honeycomb im Einlass</figcaption></figure>
-    <figure><img src="konus.jpg" alt="Lüfter mit rotem Konus am Auslass" width="900" height="1600" loading="lazy"><figcaption>Lüfter mit Konus am Auslass</figcaption></figure>
+    <figure class="wide"><img src="seite.jpg" alt="Seitenansicht des aufgebauten Windkanals mit Einlass, Teststrecke, Spannungsregler und Lüfter" loading="lazy"><figcaption>Gesamtansicht von der Seite. Der Spannungsregler zeigt 12,1 V.</figcaption></figure>
+    <figure><img src="gesamt.jpg" alt="Schräger Blick über den Windkanal vom Lüfter zum Einlass" loading="lazy"><figcaption>Blick vom Lüfter zum Einlass</figcaption></figure>
+    <figure><img src="gleichrichter.jpg" alt="Einlass mit Waben-Gleichrichter von vorn" loading="lazy"><figcaption>Honeycomb im Einlass</figcaption></figure>
+    <figure><img src="konus.jpg" alt="Lüfter mit rotem Konus am Auslass" loading="lazy"><figcaption>Lüfter mit Konus am Auslass</figcaption></figure>
   </div>
 </div>
 </section>
